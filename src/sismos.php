@@ -1,18 +1,32 @@
 <?php
     error_reporting(E_ALL);
-    ini_set('display_errors', 1);
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
 
-    // Configuración de la base de datos
+    // Conexión configurable: Docker local o PostgreSQL remoto en Neon.
+    $remoto = getenv('RENDER') === 'true';
     $host = getenv('POSTGRES_HOST') ?: 'db';
-    $port = "5432";
-    $dbname = "datawarehouse";
-    $user = "postgres";
-    $password = "postgres";
+    $port = getenv('POSTGRES_PORT') ?: '5432';
+    $dbname = getenv('POSTGRES_DB') ?: 'datawarehouse';
+    $user = getenv('POSTGRES_USER') ?: 'postgres';
+    $password = getenv('POSTGRES_PASSWORD');
+    if ($remoto && (!$password || !getenv('POSTGRES_HOST') || !getenv('POSTGRES_USER'))) {
+        http_response_code(503);
+        exit('Configuración de PostgreSQL pendiente.');
+    }
+    if ($password === false) {
+        $password = 'postgres'; // Solo para Docker local.
+    }
+    $sslmode = getenv('POSTGRES_SSLMODE') ?: ($remoto ? 'require' : 'prefer');
+    $binding = getenv('POSTGRES_CHANNEL_BINDING') ?: ($remoto ? 'require' : 'prefer');
 
-    // Función para manejar errores de conexión
+    function valorConexion($valor) {
+        return "'" . str_replace(["\\", "'"], ["\\\\", "\\'"], $valor) . "'";
+    }
     function handleDatabaseError($connection, $errorMessage) {
         if (!$connection) {
-            die($errorMessage . ": Unable to connect to PostgreSQL.");
+            http_response_code(503);
+            exit('No se pudo conectar a PostgreSQL.');
         }
     }
 
@@ -58,7 +72,16 @@
     $anio = isset($_GET['anio']) ? intval($_GET['anio']) : 2025;
 
     // Establecer conexión
-    $conn_string = "host=$host port=$port dbname=$dbname user=$user password=$password";
+    $parametros = [
+        'host' => $host, 'port' => $port, 'dbname' => $dbname,
+        'user' => $user, 'password' => $password, 'sslmode' => $sslmode,
+        'channel_binding' => $binding, 'connect_timeout' => '10'
+    ];
+    $partes = [];
+    foreach ($parametros as $clave => $valor) {
+        $partes[] = $clave . '=' . valorConexion($valor);
+    }
+    $conn_string = implode(' ', $partes);
     $conn = pg_connect($conn_string);
     handleDatabaseError($conn, "Conexión fallida al data warehouse");
 
@@ -95,11 +118,11 @@
     }
     $stmt_sismos = pg_prepare($conn, "sismos_query", $sql_sismos);
     if (!$stmt_sismos) {
-        die("Error preparing sismos query: " . pg_last_error($conn));
+        http_response_code(503); exit('No se pudo preparar la consulta.');
     }
     $result_sismos = pg_execute($conn, "sismos_query", $params);
     if (!$result_sismos) {
-        die("Error executing sismos query: " . pg_last_error($conn));
+        http_response_code(503); exit('No se pudo ejecutar la consulta.');
     }
     $sismos = [];
     while ($row = pg_fetch_assoc($result_sismos)) {
@@ -134,16 +157,17 @@
         }
     }
 
-    // Identidad de la conexión para la demostración.
-    $base_conectada = pg_dbname($conn);
     // Cerrar conexión
+    $base_conectada = pg_dbname($conn);
+    $identidad = pg_query($conn, 'SELECT current_user AS usuario');
+    $usuario_conectado = $identidad ? pg_fetch_result($identidad, 0, 'usuario') : '';
     pg_close($conn);
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Explorador sísmico de México | ESCOM</title>
+    <title>Mapa de Sismos de México</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
@@ -164,13 +188,13 @@
             padding: 20px;
         }
         header {
-            background: #123b70;
+            background: linear-gradient(135deg, #ff0000, #b71c1c);
             color: white;
             padding: 30px;
             text-align: center;
             margin-bottom: 30px;
-            border-radius: 0;
-            box-shadow: none;
+            border-radius: 0 0 15px 15px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
         }
         h1 {
             margin: 0;
@@ -184,7 +208,7 @@
             padding: 25px;
             margin-bottom: 30px;
             border-radius: 12px;
-            border: 1px solid #d9e2ed;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -216,11 +240,11 @@
         }
         select:focus, input:focus {
             outline: none;
-            border-color: #185a98;
-            box-shadow: 0 0 0 2px rgba(24, 90, 152, 0.2);
+            border-color: #3f51b5;
+            box-shadow: 0 0 0 2px rgba(63, 81, 181, 0.2);
         }
         .btn-primary {
-            background: #185a98;
+            background: linear-gradient(135deg, #3f51b5, #5c6bc0);
             border: none;
             padding: 12px 20px;
             border-radius: 8px;
@@ -228,14 +252,14 @@
             font-size: 0.95em;
         }
         .btn-primary:hover {
-            background: #123b70;
+            background: linear-gradient(135deg, #303f9f, #3f51b5);
         }
         .map-toggle {
             display: flex;
             gap: 10px;
         }
         .map-toggle a {
-            background: #185a98;
+            background: linear-gradient(135deg, #3f51b5, #5c6bc0);
             color: white;
             padding: 12px 20px;
             border-radius: 8px;
@@ -244,13 +268,13 @@
             font-size: 0.95em;
         }
         .map-toggle a.active {
-            background: #123b70;
+            background: linear-gradient(135deg, #303f9f, #3f51b5);
         }
         #map { 
             height: 600px; 
             width: 100%; 
             border-radius: 12px;
-            box-shadow: none;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
             margin-bottom: 30px;
             border: 1px solid #e0e0e0;
         }
@@ -277,14 +301,22 @@
         .stat-value {
             font-size: 2.5em;
             font-weight: 700;
-            color: #185a98;
+            color: #3f51b5;
             font-family: 'Montserrat', sans-serif;
         }
         .stat-card p {
             color: #666;
             font-size: 0.9em;
         }
-
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(90deg, #3f51b5, #5c6bc0);
+        }
         .error-message {
             background-color: #f8d7da;
             color: #721c24;
@@ -332,12 +364,12 @@
 </head>
 <body>
 <header>
-    <h1>Explorador sísmico de México</h1>
-    <p style="margin-top: 10px; opacity: 0.8; font-size: 1.1em;">ESCOM · IPN | Proyecto de Bases de Datos</p>
+    <h1>Sistema de Visualización de Datos Sísmicos, MUTVI 2025, UAM Azcapotzalco</h1>
+    <p style="margin-top: 10px; opacity: 0.8; font-size: 1.1em;">Análisis de la población potencialmente afectada por actividad sísmica</p>
 </header>
 
 <div class="container">
-    <p style="color:#123b70;font-size:0.95rem;">Conexión establecida a PostgreSQL · Base: <strong><?php echo htmlspecialchars($base_conectada); ?></strong></p>
+    <p>Conexión a PostgreSQL · Base: <strong><?php echo htmlspecialchars($base_conectada); ?></strong> · Usuario: <?php echo htmlspecialchars($usuario_conectado); ?></p>
     <?php if ($zonas_error): ?>
         <div class="error-message">
             No se pudieron cargar los datos de zonas pobladas. El mapa muestra solo información sísmica.
@@ -375,16 +407,22 @@
                 </div>
             </div>
         </form>
+        <div class="map-toggle">
+            <a href="mexico.php">Inicio</a>
+            <a href="sismos.php" class="active">Sismos</a>
+            <a href="poblacion.php">Población</a>
+            <a href="aeconomica.php">Economía</a>
+            <a href="riesgo.php">Riesgo</a>
+        </div>
     </div>
 
-    <p style="font-size:0.9rem;color:#52647a;">Resultados ordenados por magnitud, con un límite de 500 registros. Los colores del mapa representan la magnitud.</p>
     <div id="map"></div>
 
     <div class="earthquake-stats" id="earthquakeStats">
         <div class="stat-card">
-            <h3>Sismos mostrados</h3>
+            <h3>Total de Sismos</h3>
             <div class="stat-value"><?php echo count($sismos); ?></div>
-            <p>Hasta 500 registros de la consulta</p>
+            <p>Sismos registrados en el período seleccionado</p>
         </div>
         <div class="stat-card">
             <h3>Sismo de Mayor Magnitud</h3>
@@ -415,10 +453,23 @@
                 }
                 ?>
             </div>
-            <p>Ubicación más frecuente entre los resultados mostrados</p>
+            <p>Zona con mayor actividad sísmica</p>
         </div>
     </div>
-    <footer style="margin:30px 0;color:#52647a;font-size:0.9rem;">Adaptación académica para ESCOM-IPN del <a href="https://github.com/Danonnninoooo/Seismic-Data-Visualization-System">Sistema de Visualización de Datos Sísmicos, MUTVI 2025, UAM Azcapotzalco</a>. Se conserva la autoría del proyecto original.</footer>
+    <div style="text-align: center; margin: 30px 0;">
+        <a href="datos_sismicos.php" style="
+            display: inline-block;
+            background: linear-gradient(135deg, #3f51b5, #5c6bc0);
+            color: white;
+            padding: 12px 24px;
+            font-size: 18px;
+            border-radius: 8px;
+            text-decoration: none;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;">
+            <i class="fas fa-chart-bar"></i> Visualizar Datos Sísmicos Detallados
+        </a>
+    </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -437,8 +488,8 @@
         maxZoom: 20
     }).addTo(map);
 
-    var sismosData = <?php echo json_encode($sismos); ?>;
-    var zonasData = <?php echo json_encode($zonas); ?>;
+    var sismosData = <?php echo json_encode($sismos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
+    var zonasData = <?php echo json_encode($zonas, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 
     function getColor(magnitud) {
         magnitud = parseFloat(magnitud);
@@ -449,6 +500,9 @@
 
     // Capa de calor (magnitud >= 2.0)
     var heatData = [];
+    function escaparTexto(valor) {
+        return String(valor ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
     sismosData.forEach(function(sismo) {
         if (sismo.magnitud >= 2.0 && sismo.latitud && sismo.longitud) {
             var intensity = (parseFloat(sismo.magnitud) - 2) / 7; // Normalizar 2.0-9.0
@@ -487,10 +541,10 @@
                 weight: 2
             }).bindPopup(
                 `<div class="popup-title">Sismo de Magnitud ${mag.toFixed(1)}</div>` +
-                `<div class="popup-data"><span class="popup-label">Fecha:</span> ${formatDate(sismo.fecha)}</div>` +
-                `<div class="popup-data"><span class="popup-label">Hora:</span> ${sismo.hora_utc}</div>` +
-                `<div class="popup-data"><span class="popup-label">Profundidad:</span> ${sismo.profundidad} km</div>` +
-                `<div class="popup-data"><span class="popup-label">Ubicación:</span> ${sismo.referencia_de_localizacion}</div>`,
+                `<div class="popup-data"><span class="popup-label">Fecha:</span> ${escaparTexto(formatDate(sismo.fecha))}</div>` +
+                `<div class="popup-data"><span class="popup-label">Hora:</span> ${escaparTexto(sismo.hora_utc)}</div>` +
+                `<div class="popup-data"><span class="popup-label">Profundidad:</span> ${escaparTexto(sismo.profundidad)} km</div>` +
+                `<div class="popup-data"><span class="popup-label">Ubicación:</span> ${escaparTexto(sismo.referencia_de_localizacion)}</div>`,
                 { maxWidth: 200 }
             );
             sismosMarkers.addLayer(marker);
@@ -511,7 +565,7 @@
                     fillOpacity: 0.5,
                     weight: 1
                 }).bindPopup(
-                    `<div class="popup-title">${zona.nom_ent}</div>` +
+                    `<div class="popup-title">${escaparTexto(zona.nom_ent)}</div>` +
                     `<div class="popup-data">Población: ${pob.toLocaleString()}</div>`,
                     { maxWidth: 200 }
                 );
