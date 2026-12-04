@@ -1,0 +1,13 @@
+FROM php:8.2-apache
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq-dev \
+    && docker-php-ext-install pgsql \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /var/www/html
+COPY src/sismos.php /var/www/html/sismos.php
+RUN printf 'DirectoryIndex sismos.php\n' > /etc/apache2/conf-available/sismos-index.conf \
+    && a2enconf sismos-index \
+    && printf 'ok\n' > /var/www/html/healthz \
+    && php -l /var/www/html/sismos.php
+EXPOSE 80
+CMD ["apache2-foreground"]
