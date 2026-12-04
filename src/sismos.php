@@ -67,7 +67,6 @@
     ];
 
     // Parámetros para filtrar
-    $fecha = isset($_GET['fecha']) ? $_GET['fecha'] : '';
     $magnitud_minima = isset($_GET['magnitud']) ? floatval($_GET['magnitud']) : 2.0;
     $anio = isset($_GET['anio']) ? intval($_GET['anio']) : 2025;
 
@@ -99,7 +98,6 @@
         JOIN dim_tiempo dt ON ds.id_sismo = dt.id_tiempo
         WHERE ds.magnitud >= $1
         AND EXTRACT(YEAR FROM dt.fecha) = $2
-        " . ($fecha ? "AND dt.fecha = $3" : "") . "
         ORDER BY ds.magnitud DESC 
         LIMIT 500";
 
@@ -113,9 +111,6 @@
 
     // Preparar y ejecutar consulta de sismos
     $params = [$magnitud_minima, $anio];
-    if ($fecha) {
-        $params[] = $fecha;
-    }
     $stmt_sismos = pg_prepare($conn, "sismos_query", $sql_sismos);
     if (!$stmt_sismos) {
         http_response_code(503); exit('No se pudo preparar la consulta.');
@@ -384,10 +379,6 @@
         <form method="GET" id="filterForm">
             <div class="filter-group">
                 <div class="filter-item">
-                    <label for="fecha">Fecha</label>
-                    <input type="date" name="fecha" id="fecha" value="<?php echo htmlspecialchars($fecha); ?>">
-                </div>
-                <div class="filter-item">
                     <label for="anio">Año</label>
                     <select name="anio" id="anio">
                         <?php 
@@ -407,22 +398,15 @@
                 </div>
             </div>
         </form>
-        <div class="map-toggle">
-            <a href="mexico.php">Inicio</a>
-            <a href="sismos.php" class="active">Sismos</a>
-            <a href="poblacion.php">Población</a>
-            <a href="aeconomica.php">Economía</a>
-            <a href="riesgo.php">Riesgo</a>
-        </div>
     </div>
 
     <div id="map"></div>
 
     <div class="earthquake-stats" id="earthquakeStats">
         <div class="stat-card">
-            <h3>Total de Sismos</h3>
+            <h3>Sismos mostrados</h3>
             <div class="stat-value"><?php echo count($sismos); ?></div>
-            <p>Sismos registrados en el período seleccionado</p>
+            <p>Hasta 500 registros que coinciden con los filtros</p>
         </div>
         <div class="stat-card">
             <h3>Sismo de Mayor Magnitud</h3>
@@ -453,22 +437,8 @@
                 }
                 ?>
             </div>
-            <p>Zona con mayor actividad sísmica</p>
+            <p>Ubicación más frecuente entre los registros mostrados</p>
         </div>
-    </div>
-    <div style="text-align: center; margin: 30px 0;">
-        <a href="datos_sismicos.php" style="
-            display: inline-block;
-            background: linear-gradient(135deg, #3f51b5, #5c6bc0);
-            color: white;
-            padding: 12px 24px;
-            font-size: 18px;
-            border-radius: 8px;
-            text-decoration: none;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            transition: all 0.3s ease;">
-            <i class="fas fa-chart-bar"></i> Visualizar Datos Sísmicos Detallados
-        </a>
     </div>
 </div>
 
@@ -482,10 +452,9 @@
         zoomControl: true
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19
     }).addTo(map);
 
     var sismosData = <?php echo json_encode($sismos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
