@@ -30,42 +30,6 @@
         }
     }
 
-    // Coordenadas aproximadas de los estados
-    $state_coordinates = [
-        'Aguascalientes' => ['latitud' => 21.8833, 'longitud' => -102.2833],
-        'Baja California' => ['latitud' => 32.6519, 'longitud' => -115.4683],
-        'Baja California Sur' => ['latitud' => 24.1444, 'longitud' => -110.3000],
-        'Campeche' => ['latitud' => 19.8439, 'longitud' => -90.5250],
-        'Chiapas' => ['latitud' => 16.7597, 'longitud' => -93.1131],
-        'Chihuahua' => ['latitud' => 28.6353, 'longitud' => -106.0889],
-        'Ciudad de Mexico' => ['latitud' => 19.4326, 'longitud' => -99.1332],
-        'Coahuila' => ['latitud' => 25.4260, 'longitud' => -100.9958],
-        'Colima' => ['latitud' => 19.2452, 'longitud' => -103.7247],
-        'Durango' => ['latitud' => 24.0203, 'longitud' => -104.6572],
-        'Guanajuato' => ['latitud' => 21.0190, 'longitud' => -101.2574],
-        'Guerrero' => ['latitud' => 17.5506, 'longitud' => -99.5005],
-        'Hidalgo' => ['latitud' => 20.0911, 'longitud' => -98.7624],
-        'Jalisco' => ['latitud' => 20.6667, 'longitud' => -103.3333],
-        'Mexico' => ['latitud' => 19.3600, 'longitud' => -99.6300],
-        'Michoacan' => ['latitud' => 19.7010, 'longitud' => -101.1924],
-        'Morelos' => ['latitud' => 18.9186, 'longitud' => -99.2308],
-        'Nayarit' => ['latitud' => 21.5095, 'longitud' => -104.8957],
-        'Nuevo Leon' => ['latitud' => 25.6751, 'longitud' => -100.3185],
-        'Oaxaca' => ['latitud' => 17.0732, 'longitud' => -96.7266],
-        'Puebla' => ['latitud' => 19.0434, 'longitud' => -98.1980],
-        'Queretaro' => ['latitud' => 20.5888, 'longitud' => -100.3899],
-        'Quintana Roo' => ['latitud' => 21.1619, 'longitud' => -86.8515],
-        'San Luis Potosi' => ['latitud' => 22.1498, 'longitud' => -100.9751],
-        'Sinaloa' => ['latitud' => 24.8042, 'longitud' => -107.4318],
-        'Sonora' => ['latitud' => 29.0892, 'longitud' => -110.9613],
-        'Tabasco' => ['latitud' => 17.9869, 'longitud' => -92.9303],
-        'Tamaulipas' => ['latitud' => 23.7369, 'longitud' => -99.1411],
-        'Tlaxcala' => ['latitud' => 19.3181, 'longitud' => -98.2375],
-        'Veracruz' => ['latitud' => 19.1809, 'longitud' => -96.1429],
-        'Yucatan' => ['latitud' => 20.9754, 'longitud' => -89.6167],
-        'Zacatecas' => ['latitud' => 22.7709, 'longitud' => -102.5832]
-    ];
-
     // Parámetros para filtrar
     $magnitud_minima = isset($_GET['magnitud']) ? floatval($_GET['magnitud']) : 2.0;
     $anio = isset($_GET['anio']) ? intval($_GET['anio']) : 2025;
@@ -101,14 +65,6 @@
         ORDER BY ds.magnitud DESC 
         LIMIT 500";
 
-    // Consulta para zonas pobladas
-    $sql_zonas = "
-        SELECT 
-            pobtot, 
-            nom_ent 
-        FROM dim_zonas 
-        WHERE pobtot > 50000";
-
     // Preparar y ejecutar consulta de sismos
     $params = [$magnitud_minima, $anio];
     $stmt_sismos = pg_prepare($conn, "sismos_query", $sql_sismos);
@@ -124,33 +80,6 @@
         $sismos[] = $row;
     }
     pg_free_result($result_sismos);
-
-    // Preparar y ejecutar consulta de zonas
-    $stmt_zonas = pg_prepare($conn, "zonas_query", $sql_zonas);
-    $zonas_error = false;
-    if (!$stmt_zonas) {
-        error_log("Error preparing zonas query: " . pg_last_error($conn));
-        $zonas = [];
-        $zonas_error = true;
-    } else {
-        $result_zonas = pg_execute($conn, "zonas_query", []);
-        if (!$result_zonas) {
-            error_log("Error executing zonas query: " . pg_last_error($conn));
-            $zonas = [];
-            $zonas_error = true;
-        } else {
-            $zonas = [];
-            while ($row = pg_fetch_assoc($result_zonas)) {
-                if (isset($state_coordinates[$row['nom_ent']])) {
-                    $row['latitud'] = $state_coordinates[$row['nom_ent']]['latitud'];
-                    $row['longitud'] = $state_coordinates[$row['nom_ent']]['longitud'];
-                    $zonas[] = $row;
-                }
-            }
-            pg_free_result($result_zonas);
-            $zonas_error = empty($zonas);
-        }
-    }
 
     // Cerrar conexión
     $base_conectada = pg_dbname($conn);
@@ -360,16 +289,11 @@
 <body>
 <header>
     <h1>Sistema de Visualización de Datos Sísmicos, MUTVI 2025, UAM Azcapotzalco</h1>
-    <p style="margin-top: 10px; opacity: 0.8; font-size: 1.1em;">Análisis de la población potencialmente afectada por actividad sísmica</p>
+    <p style="margin-top: 10px; opacity: 0.8; font-size: 1.1em;">Consulta de actividad sísmica por año y magnitud</p>
 </header>
 
 <div class="container">
     <p>Conexión a PostgreSQL · Base: <strong><?php echo htmlspecialchars($base_conectada); ?></strong> · Usuario: <?php echo htmlspecialchars($usuario_conectado); ?></p>
-    <?php if ($zonas_error): ?>
-        <div class="error-message">
-            No se pudieron cargar los datos de zonas pobladas. El mapa muestra solo información sísmica.
-        </div>
-    <?php endif; ?>
     <?php if (empty($sismos)): ?>
         <div class="error-message">
             No se encontraron sismos para los filtros seleccionados.
@@ -458,7 +382,6 @@
     }).addTo(map);
 
     var sismosData = <?php echo json_encode($sismos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
-    var zonasData = <?php echo json_encode($zonas, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 
     function getColor(magnitud) {
         magnitud = parseFloat(magnitud);
@@ -511,7 +434,7 @@
             }).bindPopup(
                 `<div class="popup-title">Sismo de Magnitud ${mag.toFixed(1)}</div>` +
                 `<div class="popup-data"><span class="popup-label">Fecha:</span> ${escaparTexto(formatDate(sismo.fecha))}</div>` +
-                `<div class="popup-data"><span class="popup-label">Hora:</span> ${escaparTexto(sismo.hora_utc)}</div>` +
+                `<div class="popup-data"><span class="popup-label">Hora UTC:</span> ${escaparTexto(sismo.hora_utc)}</div>` +
                 `<div class="popup-data"><span class="popup-label">Profundidad:</span> ${escaparTexto(sismo.profundidad)} km</div>` +
                 `<div class="popup-data"><span class="popup-label">Ubicación:</span> ${escaparTexto(sismo.referencia_de_localizacion)}</div>`,
                 { maxWidth: 200 }
@@ -520,35 +443,9 @@
         }
     });
 
-    // Capa de zonas pobladas
-    var zonasLayer = L.featureGroup();
-    var hasZonas = zonasData.length > 0;
-    if (hasZonas) {
-        zonasData.forEach(function(zona) {
-            if (zona.latitud && zona.longitud && zona.pobtot) {
-                var pob = parseInt(zona.pobtot);
-                var marker = L.circleMarker([parseFloat(zona.latitud), parseFloat(zona.longitud)], {
-                    radius: Math.log(pob / 10000) * 2,
-                    color: 'blue',
-                    fillColor: 'blue',
-                    fillOpacity: 0.5,
-                    weight: 1
-                }).bindPopup(
-                    `<div class="popup-title">${escaparTexto(zona.nom_ent)}</div>` +
-                    `<div class="popup-data">Población: ${pob.toLocaleString()}</div>`,
-                    { maxWidth: 200 }
-                );
-                zonasLayer.addLayer(marker);
-            }
-        });
-    }
-
     // Añadir capas
-    heatLayer.addTo(map);
+    // Los epicentros son la vista inicial; el mapa de calor es opcional.
     sismosMarkers.addTo(map);
-    if (hasZonas) {
-        zonasLayer.addTo(map);
-    }
 
     // Controles de capas
     var baseLayers = {};
@@ -556,16 +453,13 @@
         'Zonas de Actividad Sísmica': heatLayer,
         'Sismos (≥2.0)': sismosMarkers
     };
-    if (hasZonas) {
-        overlayLayers['Estados Poblados'] = zonasLayer;
-    }
     L.control.layers(baseLayers, overlayLayers).addTo(map);
 
     // Añadir título
     var title = L.control({position: 'topleft'});
     title.onAdd = function(map) {
         var div = L.DomUtil.create('div', 'map-title');
-        div.innerHTML = '<b>Sismos y Población en México</b>';
+        div.innerHTML = '<b>Sismos en México</b>';
         return div;
     };
     title.addTo(map);
@@ -579,21 +473,16 @@
             <i style="background:#F44336;"></i> ≥ 6.0<br>
             <i style="background:#FF9800;"></i> 4.0 - 5.9<br>
             <i style="background:#4CAF50;"></i> 2.0 - 3.9<br>
-            ${hasZonas ? `
-            <h4>Estados</h4>
-            <i style="background:blue;"></i> Población > 50,000
-            ` : ''}
         `;
         return div;
     };
     legend.addTo(map);
 
     function formatDate(dateString) {
-        var date = new Date(dateString);
-        var day = String(date.getDate()).padStart(2, '0');
-        var month = String(date.getMonth() + 1).padStart(2, '0');
-        var year = date.getFullYear();
-        return day + '/' + month + '/' + year;
+        // Una fecha SQL no debe convertirse a la zona horaria del navegador.
+        const value = String(dateString ?? '');
+        const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+        return match ? match[3] + '/' + match[2] + '/' + match[1] : value;
     }
 
     // Ajustar límites del mapa
@@ -604,15 +493,8 @@
                 bounds.push([sismo.latitud, sismo.longitud]);
             }
         });
-        if (hasZonas) {
-            zonasData.forEach(function(zona) {
-                if (zona.latitud && zona.longitud) {
-                    bounds.push([zona.latitud, zona.longitud]);
-                }
-            });
-        }
         if (bounds.length > 0) {
-            map.fitBounds(bounds, { padding: [50, 50] });
+            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 8 });
         }
     }
 </script>
